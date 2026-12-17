@@ -105,6 +105,7 @@ SEXP getArray(const toml::array& arr, bool escape) {
     Rcpp::StretchyList sl;
     bool nonested = true;		        // ie no embedded array
     bool unchanged = true; 				// allow type comparison to notice type change
+    bool numeric = true;                // ie only integer or floating point
     bool first = true;                  // first comparison is skipped
     toml::node_type prev_type = toml::node_type::none;
     for (const auto& val: arr) {
@@ -120,14 +121,23 @@ SEXP getArray(const toml::array& arr, bool escape) {
             Rcpp::Rcout << "unknown type in array: " << val.type() << "\n";
         }
         if (!first) {           		// check for possible change in type
-            unchanged = val.type() == prev_type;
+            unchanged = unchanged && val.type() == prev_type;
         } else {
             first = false;
         }
+        numeric = numeric && val.is_number();
         prev_type = val.type();
     }
     if (nonested && unchanged) {
         return collapsedList(Rcpp::as<Rcpp::List>(sl));
+    } else if (numeric) {               // integer and floating point mix: promote to double
+        Rcpp::NumericVector v(arr.size());
+        R_xlen_t i = 0;
+        for (const auto& val: arr) {    // use parsed values as getValue() narrows to int32
+            v[i++] = val.is_integer() ? static_cast<double>(val.as_integer()->get())
+                                      : val.as_floating_point()->get();
+        }
+        return v;
     } else {
         return Rcpp::as<Rcpp::List>(sl);
     }
